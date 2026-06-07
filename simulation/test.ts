@@ -10,12 +10,20 @@ const conn = DbConnection.builder()
   .withDatabaseName("dcvpp")
   .onConnect((ctx, identity, _tok) => {
     console.log("Connected:", identity.toHexString().slice(0, 20));
-    ctx.reducers.registerDataCenter("TickTest-A", "Ashburn-Test", 50, 20, 25, 7, 7);
+    ctx.reducers.registerDataCenter({
+      name: "TickTest-A",
+      location: "Ashburn-Test",
+      totalItLoadMw: 50,
+      flexibleItLoadMw: 20,
+      batteryCapacityMwh: 25,
+      maxBatteryChargeMw: 7,
+      maxBatteryDischgMw: 7,
+    });
 
     setTimeout(() => {
       console.log("Calling tick()...");
       try {
-        conn.reducers.tick();
+        conn.reducers.tick({});
         console.log("tick() dispatched (no sync error)");
       } catch (e) {
         console.error("tick() SYNC error:", e);

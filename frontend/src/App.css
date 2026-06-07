@@ -44,43 +44,28 @@
   line-height: 1.45;
 }
 
-.simulation-scrubber {
+.connection-status {
   display: grid;
-  width: min(360px, 36vw);
-  min-width: 300px;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 8px 12px;
-  align-items: center;
-  padding: 12px 14px;
-  background: rgba(15, 23, 42, 0.32);
-  border: 1px solid rgba(102, 252, 241, 0.16);
-  border-radius: 8px;
-}
-
-.scrubber-header {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-  grid-column: 1 / -1;
+  min-width: 148px;
+  gap: 2px;
+  justify-items: end;
   font-family: var(--font-mono);
 }
 
-.scrubber-header span {
+.connection-status span {
   color: #8f9092;
   font-size: 11px;
   text-transform: uppercase;
   letter-spacing: 1px;
 }
 
-.scrubber-header strong {
+.connection-status strong {
   color: var(--color-heading);
-  font-size: 16px;
+  font-size: 18px;
 }
 
-.scrubber-range {
-  width: 100%;
-  accent-color: var(--color-primary);
+.connection-status[data-connected="true"] span {
+  color: var(--color-success);
 }
 
 /* Grid Dashboard Layout */
@@ -254,6 +239,10 @@
 
 .fleet-panel {
   overflow: hidden;
+}
+
+.fleet-panel.full-width {
+  grid-column: 1 / -1;
 }
 
 .collapsible-title {
@@ -463,7 +452,7 @@
 /* Data Center Grid Cards */
 .dc-cards-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
   gap: 12px;
   max-height: 430px;
   overflow-y: auto;
@@ -667,60 +656,14 @@
   font-size: 14px;
 }
 
-/* Control Panel */
-.controls-grid {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.btn-primary,
-.btn-compact {
-  font-family: var(--font-mono);
-  font-size: 14px;
-  font-weight: 600;
-  padding: 10px 16px;
-  background-color: transparent;
-  color: var(--color-primary);
-  border: 1px solid var(--color-primary);
-  border-radius: 6px;
-  cursor: pointer;
-  transition: background-color 0.2s, box-shadow 0.2s, transform 0.1s;
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  gap: 8px;
-}
-
-.btn-compact {
-  padding: 8px 12px;
-  font-size: 12px;
-}
-
-.btn-primary:hover,
-.btn-compact:hover {
-  background-color: rgba(102, 252, 241, 0.1);
-  box-shadow: 0 0 12px rgba(102, 252, 241, 0.3);
-}
-
-.btn-primary:active,
-.btn-compact:active {
-  transform: scale(0.98);
-}
-
-.btn-primary:disabled,
-.btn-compact:disabled {
-  cursor: not-allowed;
-  opacity: 0.55;
-  box-shadow: none;
-}
-
 .connection-error {
   color: var(--color-warning);
   font-family: var(--font-mono);
   font-size: 11px;
   line-height: 1.4;
   overflow-wrap: anywhere;
+  max-width: 260px;
+  text-align: right;
 }
 
 @media (max-width: 760px) {
@@ -740,9 +683,14 @@
     text-align: left;
   }
 
-  .simulation-scrubber {
-    width: 100%;
+  .connection-status {
+    justify-items: start;
     min-width: 0;
+  }
+
+  .connection-error {
+    max-width: none;
+    text-align: left;
   }
 
   .fleet-kpi-strip {

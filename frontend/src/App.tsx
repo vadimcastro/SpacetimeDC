@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect } from 'react';
 import { DbConnection } from './generated';
 import type { Identity } from 'spacetimedb';
 import './App.css';
@@ -42,15 +42,11 @@ interface SettlementLedger {
 
 function App() {
   const [isConnected, setIsConnected] = useState(false);
-  const dbConnRef = useRef<DbConnection | null>(null);
   const [connectionError, setConnectionError] = useState<string | null>(null);
   const [telemetry, setTelemetry] = useState<GridTelemetry | null>(null);
   const [dataCenters, setDataCenters] = useState<Map<string, DataCenter>>(new Map());
   const [settlements, setSettlements] = useState<SettlementLedger[]>([]);
-  const [isAdvancing, setIsAdvancing] = useState(false);
   const [isFleetExpanded, setIsFleetExpanded] = useState(true);
-  const [targetHour, setTargetHour] = useState(0);
-  const hasSyncedTargetHour = useRef(false);
 
   useEffect(() => {
     console.log("Connecting to SpacetimeDB...");
@@ -64,7 +60,6 @@ function App() {
       })
       .onDisconnect(() => {
         setIsConnected(false);
-        dbConnRef.current = null;
       })
       .onConnectError((_ctx, err) => {
         console.error("Connection error:", err);
@@ -118,40 +113,10 @@ function App() {
       "SELECT * FROM settlement_ledger",
     ]);
 
-    dbConnRef.current = conn;
-
     return () => {
-      dbConnRef.current = null;
       conn.disconnect();
     };
   }, []);
-
-  useEffect(() => {
-    if (!telemetry || hasSyncedTargetHour.current) return;
-    setTargetHour(Math.floor((Number(telemetry.simulatedTime) / 30) % 24));
-    hasSyncedTargetHour.current = true;
-  }, [telemetry]);
-
-  const handleAdvanceToHour = async () => {
-    const dbConn = dbConnRef.current;
-    if (!dbConn || !telemetry) return;
-
-    const currentHour = Math.floor((Number(telemetry.simulatedTime) / 30) % 24);
-    const hoursForward = (targetHour - currentHour + 24) % 24;
-    const ticksToRun = hoursForward * 30;
-    if (ticksToRun === 0) return;
-
-    try {
-      setIsAdvancing(true);
-      for (let i = 0; i < ticksToRun; i += 1) {
-        dbConn.reducers.tick({});
-      }
-      setTimeout(() => setIsAdvancing(false), 500);
-    } catch (err) {
-      console.error("Failed to advance simulation:", err);
-      setIsAdvancing(false);
-    }
-  };
 
   // Helper values
   const activeDcs = Array.from(dataCenters.values()).sort((a, b) => {
@@ -197,36 +162,16 @@ function App() {
           </div>
         </div>
 
-        <div className="simulation-scrubber">
-          <div className="scrubber-header">
-            <span>Simulation Hour</span>
-            <strong>{String(targetHour).padStart(2, '0')}:00</strong>
-          </div>
-          <input
-            aria-label="Simulation hour"
-            className="scrubber-range"
-            type="range"
-            min="0"
-            max="23"
-            value={targetHour}
-            onChange={(event) => setTargetHour(Number(event.target.value))}
-            disabled={!isConnected || !telemetry || isAdvancing}
-          />
-          <button
-            className="btn-compact"
-            type="button"
-            onClick={handleAdvanceToHour}
-            disabled={!isConnected || !telemetry || isAdvancing}
-          >
-            {isAdvancing ? "Advancing..." : "Advance"}
-          </button>
+        <div className="connection-status" data-connected={isConnected}>
+          <span>{isConnected ? "Connected" : "Offline"}</span>
+          <strong>{String(hour).padStart(2, '0')}:00</strong>
           {connectionError && <div className="connection-error">{connectionError}</div>}
         </div>
       </header>
 
       {/* Main SCADA Grid */}
       <div className="dashboard-grid">
-        {/* Left Side: Telemetry and Fleet Map */}
+        {/* Left Side: Telemetry */}
         <div className="left-panel">
           {/* Telemetry Hero */}
           <section className="card-panel">
@@ -339,134 +284,6 @@ function App() {
             </div>
           </section>
 
-          {/* Fleet Status Registry */}
-          <section className={`card-panel fleet-panel ${isFleetExpanded ? '' : 'collapsed'}`}>
-            <div className="collapsible-title">
-              <button
-                className="title-toggle"
-                type="button"
-                onClick={() => setIsFleetExpanded(prev => !prev)}
-                aria-expanded={isFleetExpanded}
-              >
-                <svg className="chevron-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M6 9l6 6 6-6" />
-                </svg>
-                <span>Virtual Power Plant Fleet Registry</span>
-              </button>
-              <span className="panel-meta">
-                {activeDcs.length} campuses / {totalFleetCapacity.toFixed(0)} MW controllable
-              </span>
-            </div>
-
-            {!isFleetExpanded && (
-              <div className="fleet-compact">
-                <div className="collapsed-summary">
-                  <span>{totalFleetITLoad.toFixed(1)} MW live IT load</span>
-                  <span>{totalFleetCurtailment.toFixed(1)} MW curtailed</span>
-                  <span>{averageSoc.toFixed(0)}% avg battery SoC</span>
-                </div>
-                {previewDcs.length > 0 && (
-                  <div className="fleet-preview-list">
-                    {previewDcs.map(dc => {
-                      const batteryPercent = (dc.batterySocMwh / dc.batteryCapacityMwh) * 100;
-                      const curtailedMw = Math.max(0, dc.totalItLoadMw - dc.currentItLoadMw);
-
-                      return (
-                        <div key={dc.identity.toHexString()} className="fleet-preview-row">
-                          <span>{dc.name}</span>
-                          <span>{dc.location}</span>
-                          <span>{batteryPercent.toFixed(0)}% SoC</span>
-                          <span>{curtailedMw.toFixed(1)} MW flex</span>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            )}
-
-            {isFleetExpanded && activeDcs.length === 0 ? (
-              <div className="empty-state">
-                <p>Waiting for data center agents to connect and register specs...</p>
-              </div>
-            ) : isFleetExpanded ? (
-              <div className="dc-cards-grid">
-                {activeDcs.map(dc => {
-                  const batteryPercent = (dc.batterySocMwh / dc.batteryCapacityMwh) * 100;
-                  const isCurtailed = dc.currentItLoadMw < dc.totalItLoadMw;
-                  const batteryOutput = dc.batteryOutputMw;
-                  
-                  let batteryStatusText = "Idle";
-                  let batteryOutputClass = "dc-battery-output idle";
-                  if (batteryOutput > 0.1) {
-                    batteryStatusText = `Discharging +${batteryOutput.toFixed(1)} MW`;
-                    batteryOutputClass = "dc-battery-output discharging";
-                  } else if (batteryOutput < -0.1) {
-                    batteryStatusText = `Charging ${batteryOutput.toFixed(1)} MW`;
-                    batteryOutputClass = "dc-battery-output charging";
-                  }
-
-                  // Battery SOC Bar color coding
-                  let socColor = "var(--color-success)";
-                  if (batteryPercent < 25) socColor = "var(--color-danger)";
-                  else if (batteryPercent < 55) socColor = "var(--color-warning)";
-
-                  return (
-                    <div key={dc.identity.toHexString()} className="dc-card">
-                      <div className="dc-card-header">
-                        <div>
-                          <div className="dc-name">{dc.name}</div>
-                          <div className="dc-location">{dc.location}</div>
-                        </div>
-                      </div>
-
-                      {/* Load Status */}
-                      <div className="dc-load-indicators">
-                        <div className="dc-stat-row">
-                          <span>IT Load:</span>
-                          <span style={{ color: isCurtailed ? 'var(--color-warning)' : 'var(--color-text)' }}>
-                            {dc.currentItLoadMw.toFixed(1)} / {dc.totalItLoadMw.toFixed(0)} MW
-                          </span>
-                        </div>
-                        <div className="load-bar">
-                          <div 
-                            className={`load-bar-fill ${isCurtailed ? 'curtailed' : ''}`}
-                            style={{ width: `${(dc.currentItLoadMw / dc.totalItLoadMw) * 100}%` }}
-                          ></div>
-                        </div>
-                      </div>
-
-                      {/* Battery Status */}
-                      <div className="dc-battery-section">
-                        <div className="battery-soc-label">
-                          <span>Battery SoC:</span>
-                          <span>{batteryPercent.toFixed(0)}%</span>
-                        </div>
-                        <div className="battery-soc-track">
-                          <div 
-                            className="battery-soc-fill"
-                            style={{ 
-                              width: `${batteryPercent}%`,
-                              backgroundColor: socColor
-                            }}
-                          ></div>
-                        </div>
-                        <div className={batteryOutputClass}>
-                          {batteryStatusText}
-                        </div>
-                      </div>
-
-                      {/* Cumulative Revenue */}
-                      <div className="dc-earnings">
-                        <span>Earnings:</span>
-                        <span>${dc.earningsUsd.toFixed(2)}</span>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            ) : null}
-          </section>
         </div>
 
         {/* Right Side: Ledger and Controls */}
@@ -504,6 +321,135 @@ function App() {
             </div>
           </section>
         </div>
+
+        {/* Fleet Status Registry */}
+        <section className={`card-panel fleet-panel full-width ${isFleetExpanded ? '' : 'collapsed'}`}>
+          <div className="collapsible-title">
+            <button
+              className="title-toggle"
+              type="button"
+              onClick={() => setIsFleetExpanded(prev => !prev)}
+              aria-expanded={isFleetExpanded}
+            >
+              <svg className="chevron-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M6 9l6 6 6-6" />
+              </svg>
+              <span>Virtual Power Plant Fleet Registry</span>
+            </button>
+            <span className="panel-meta">
+              {activeDcs.length} campuses / {totalFleetCapacity.toFixed(0)} MW controllable
+            </span>
+          </div>
+
+          {!isFleetExpanded && (
+            <div className="fleet-compact">
+              <div className="collapsed-summary">
+                <span>{totalFleetITLoad.toFixed(1)} MW live IT load</span>
+                <span>{totalFleetCurtailment.toFixed(1)} MW curtailed</span>
+                <span>{averageSoc.toFixed(0)}% avg battery SoC</span>
+              </div>
+              {previewDcs.length > 0 && (
+                <div className="fleet-preview-list">
+                  {previewDcs.map(dc => {
+                    const batteryPercent = (dc.batterySocMwh / dc.batteryCapacityMwh) * 100;
+                    const curtailedMw = Math.max(0, dc.totalItLoadMw - dc.currentItLoadMw);
+
+                    return (
+                      <div key={dc.identity.toHexString()} className="fleet-preview-row">
+                        <span>{dc.name}</span>
+                        <span>{dc.location}</span>
+                        <span>{batteryPercent.toFixed(0)}% SoC</span>
+                        <span>{curtailedMw.toFixed(1)} MW flex</span>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+
+          {isFleetExpanded && activeDcs.length === 0 ? (
+            <div className="empty-state">
+              <p>Waiting for data center agents to connect and register specs...</p>
+            </div>
+          ) : isFleetExpanded ? (
+            <div className="dc-cards-grid">
+              {activeDcs.map(dc => {
+                const batteryPercent = (dc.batterySocMwh / dc.batteryCapacityMwh) * 100;
+                const isCurtailed = dc.currentItLoadMw < dc.totalItLoadMw;
+                const batteryOutput = dc.batteryOutputMw;
+
+                let batteryStatusText = "Idle";
+                let batteryOutputClass = "dc-battery-output idle";
+                if (batteryOutput > 0.1) {
+                  batteryStatusText = `Discharging +${batteryOutput.toFixed(1)} MW`;
+                  batteryOutputClass = "dc-battery-output discharging";
+                } else if (batteryOutput < -0.1) {
+                  batteryStatusText = `Charging ${batteryOutput.toFixed(1)} MW`;
+                  batteryOutputClass = "dc-battery-output charging";
+                }
+
+                // Battery SOC Bar color coding
+                let socColor = "var(--color-success)";
+                if (batteryPercent < 25) socColor = "var(--color-danger)";
+                else if (batteryPercent < 55) socColor = "var(--color-warning)";
+
+                return (
+                  <div key={dc.identity.toHexString()} className="dc-card">
+                    <div className="dc-card-header">
+                      <div>
+                        <div className="dc-name">{dc.name}</div>
+                        <div className="dc-location">{dc.location}</div>
+                      </div>
+                    </div>
+
+                    {/* Load Status */}
+                    <div className="dc-load-indicators">
+                      <div className="dc-stat-row">
+                        <span>IT Load:</span>
+                        <span style={{ color: isCurtailed ? 'var(--color-warning)' : 'var(--color-text)' }}>
+                          {dc.currentItLoadMw.toFixed(1)} / {dc.totalItLoadMw.toFixed(0)} MW
+                        </span>
+                      </div>
+                      <div className="load-bar">
+                        <div
+                          className={`load-bar-fill ${isCurtailed ? 'curtailed' : ''}`}
+                          style={{ width: `${(dc.currentItLoadMw / dc.totalItLoadMw) * 100}%` }}
+                        ></div>
+                      </div>
+                    </div>
+
+                    {/* Battery Status */}
+                    <div className="dc-battery-section">
+                      <div className="battery-soc-label">
+                        <span>Battery SoC:</span>
+                        <span>{batteryPercent.toFixed(0)}%</span>
+                      </div>
+                      <div className="battery-soc-track">
+                        <div
+                          className="battery-soc-fill"
+                          style={{
+                            width: `${batteryPercent}%`,
+                            backgroundColor: socColor
+                          }}
+                        ></div>
+                      </div>
+                      <div className={batteryOutputClass}>
+                        {batteryStatusText}
+                      </div>
+                    </div>
+
+                    {/* Cumulative Revenue */}
+                    <div className="dc-earnings">
+                      <span>Earnings:</span>
+                      <span>${dc.earningsUsd.toFixed(2)}</span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          ) : null}
+        </section>
       </div>
     </div>
   );

@@ -3,14 +3,14 @@
  *
  * Spawns N autonomous AI Data Center agents that:
  *  1. Connect to SpacetimeDB and register with real megawatt-scale specs
- *  2. Drive the 2-second PJM RegD tick loop (leader calls tick() each cycle)
+ *  2. Drive the PJM RegD tick loop (leader calls tick() each cycle)
  *  3. Subscribe to GridTelemetry and settlement events for live terminal reporting
  *
  * Real-world scale modeled on Northern Virginia data center corridor (Ashburn, Manassas, Reston):
  *   - IT loads: 50–120 MW per campus
  *   - Flexible (batch training) load: 20–40% of total IT load
  *   - BESS: 25–60 MWh per campus
- *   - Fleet total dispatchable capacity: ~2.0 GW (battery + curtailable IT)
+ *   - Fleet total dispatchable capacity depends on configured fleet size
  *
  * Run: bun simulate.ts
  */
@@ -21,8 +21,18 @@ import { DbConnection } from "./generated";
 
 const SPACETIMEDB_URI = "ws://127.0.0.1:3000";
 const DB_NAME = "dcvpp";
-const TICK_INTERVAL_MS = 2000;
-const FLEET_SIZE = 25;
+const TICKS_PER_SIM_HOUR = 30;
+
+function readNumberEnv(name: string, fallback: number, min = 0): number {
+  const value = process.env[name];
+  if (!value) return fallback;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) && parsed >= min ? parsed : fallback;
+}
+
+const TICK_INTERVAL_MS = readNumberEnv("TICK_INTERVAL_MS", 1000, 100);
+const FLEET_SIZE = Math.floor(readNumberEnv("FLEET_SIZE", 18, 1));
+const DEMO_START_HOUR = Math.min(23, Math.floor(readNumberEnv("DEMO_START_HOUR", 13)));
 
 // Represents real Northern Virginia hyperscaler campus specs
 const TEMPLATES = [
@@ -38,8 +48,14 @@ const TEMPLATES = [
   { location: "Chantilly-A",  total: 65,  flex: 26, batt: 32,  chg:  8, dis:  8 },
 ];
 
-const FLEET_TOTAL_IT_LOAD_MW = TEMPLATES.reduce((s, t) => s + t.total, 0);
-const FLEET_TOTAL_FLEX_MW = TEMPLATES.reduce((s, t) => s + t.flex + t.dis, 0);
+function templateFor(index: number) {
+  return TEMPLATES[index % TEMPLATES.length]!;
+}
+
+const FLEET_TOTAL_IT_LOAD_MW = Array.from({ length: FLEET_SIZE }, (_, index) => templateFor(index))
+  .reduce((sum, template) => sum + template.total, 0);
+const FLEET_TOTAL_FLEX_MW = Array.from({ length: FLEET_SIZE }, (_, index) => templateFor(index))
+  .reduce((sum, template) => sum + template.flex + template.dis, 0);
 
 // ─── Display State ─────────────────────────────────────────────────────────
 
@@ -76,7 +92,7 @@ function priceColor(p: number): string {
 }
 
 function printStatus() {
-  const hour = Math.floor((tickCount / 30) % 24);
+  const hour = Math.floor((tickCount / TICKS_PER_SIM_HOUR) % 24);
   const trackPct = latestTargetMw !== 0
     ? Math.min(100, (Math.abs(latestActualMw) / Math.abs(latestTargetMw)) * 100).toFixed(1)
     : "100.0";
@@ -102,7 +118,8 @@ function printHeader() {
   console.log(`\x1b[1mFleet:\x1b[0m         ${FLEET_SIZE} AI Data Centers (Northern Virginia PJM Zone)`);
   console.log(`\x1b[1mTotal IT Load:\x1b[0m  ~${FLEET_TOTAL_IT_LOAD_MW.toLocaleString()} MW baseline across fleet`);
   console.log(`\x1b[1mDispatchable:\x1b[0m   ~${FLEET_TOTAL_FLEX_MW.toLocaleString()} MW (BESS discharge + curtailable batch IT)`);
-  console.log(`\x1b[1mGrid Signal:\x1b[0m    PJM RegD (2-second cadence, replayed from historical peak-day data)`);
+  console.log(`\x1b[1mGrid Signal:\x1b[0m    PJM RegD (${(TICK_INTERVAL_MS / 1000).toFixed(1)}s cadence, synthetic peak-day profile)`);
+  console.log(`\x1b[1mDemo Start:\x1b[0m     Simulated ${String(DEMO_START_HOUR).padStart(2, "0")}:00 on a summer peak day`);
   console.log(`\x1b[1mDatabase:\x1b[0m       SpacetimeDB @ ${SPACETIMEDB_URI} → ${DB_NAME}`);
   console.log("");
   console.log("Connecting fleet to SpacetimeDB...");
@@ -112,7 +129,7 @@ function printHeader() {
 
 function connectAgent(index: number, isLeader: boolean): Promise<DbConnection> {
   return new Promise((resolve, reject) => {
-    const t = TEMPLATES[index % TEMPLATES.length];
+    const t = templateFor(index);
     const wrap = Math.floor(index / TEMPLATES.length);
     const name = wrap === 0 ? t.location : `${t.location}-${wrap + 1}`;
 
@@ -144,8 +161,14 @@ function connectAgent(index: number, isLeader: boolean): Promise<DbConnection> {
 
     // Register event callbacks on the leader connection object *before* resolving
     if (isLeader) {
-      // Grid telemetry updates drive the live status line
-      conn.db.grid_telemetry.onUpdate((_ctx, _old, row) => {
+      const handleTelemetry = (row: {
+        simulatedTime: bigint;
+        pjmRegDSignal: number;
+        pjmLmpPriceMwh: number;
+        gridFrequencyHz: number;
+        targetDispatchMw: number;
+        actualDispatchMw: number;
+      }) => {
         tickCount = Number(row.simulatedTime);
         latestSignal = row.pjmRegDSignal;
         latestPrice = row.pjmLmpPriceMwh;
@@ -153,7 +176,11 @@ function connectAgent(index: number, isLeader: boolean): Promise<DbConnection> {
         latestTargetMw = row.targetDispatchMw;
         latestActualMw = row.actualDispatchMw;
         printStatus();
-      });
+      };
+
+      // Grid telemetry updates drive the live status line
+      conn.db.grid_telemetry.onInsert((_ctx, row) => handleTelemetry(row));
+      conn.db.grid_telemetry.onUpdate((_ctx, _old, row) => handleTelemetry(row));
 
       // Track active data centers
       conn.db.data_center.onInsert((_ctx, _row) => { activeDcCount++; });
@@ -211,26 +238,43 @@ async function main() {
 
   const online = connections.length;
   console.log(`\n\x1b[1m\x1b[32m✓ Fleet online: ${online}/${FLEET_SIZE} data centers connected\x1b[0m`);
-  console.log("\n\x1b[90mLive telemetry (updates every 2s | Ctrl+C to stop):\x1b[0m\n");
+  console.log(`\n\x1b[90mLive telemetry (updates every ${(TICK_INTERVAL_MS / 1000).toFixed(1)}s | Ctrl+C to stop):\x1b[0m\n`);
 
   const leader = connections[0];
   if (!leader) { console.error("No leader. Exiting."); process.exit(1); }
 
   // Brief startup grace period so all agents are registered before ticking
-  await new Promise(r => setTimeout(r, 2000));
+  await new Promise(r => setTimeout(r, 1000));
 
-  // Leader drives the 2-second tick loop
+  const demoStartTick = DEMO_START_HOUR * TICKS_PER_SIM_HOUR;
+  if (tickCount < demoStartTick) {
+    const ticksToWarm = demoStartTick - tickCount;
+    console.log(`\n\x1b[90mAdvancing ${ticksToWarm} setup ticks to simulated ${String(DEMO_START_HOUR).padStart(2, "0")}:00 for demo pacing...\x1b[0m`);
+    for (let i = 0; i < ticksToWarm; i += 1) {
+      try {
+        leader.reducers.tick({});
+      } catch {}
+
+      if ((i + 1) % 10 === 0) {
+        await new Promise(r => setTimeout(r, 25));
+      }
+    }
+    await new Promise(r => setTimeout(r, 500));
+    console.log("\n\x1b[90mDemo pacing ready. Continuing live tick loop.\x1b[0m\n");
+  }
+
+  // Leader drives the tick loop
   const tickInterval = setInterval(() => {
     try {
-      leader.reducers.tick();
+      leader.reducers.tick({});
     } catch (e) {
       // Transient reducer errors are non-fatal; SpacetimeDB will process the next tick
     }
   }, TICK_INTERVAL_MS);
 
-  // Periodic detailed summary every 60 ticks (2 minutes simulated = 1 simulated hour)
+  // Periodic detailed summary every two simulated hours
   const summaryInterval = setInterval(() => {
-    const hour = Math.floor((tickCount / 30) % 24);
+    const hour = Math.floor((tickCount / TICKS_PER_SIM_HOUR) % 24);
     const trackPct = latestTargetMw !== 0
       ? Math.min(100, (Math.abs(latestActualMw) / Math.abs(latestTargetMw)) * 100)
       : 100;
@@ -254,7 +298,7 @@ async function main() {
     console.log(`  Cumulative Rev:    \x1b[32m$${totalEarningsUsd.toLocaleString(undefined, { maximumFractionDigits: 2 })}\x1b[0m`);
     console.log(`  Active DCs:        ${activeDcCount}/${FLEET_SIZE}`);
     console.log("═".repeat(72) + "\n");
-  }, 60 * TICK_INTERVAL_MS);
+  }, 2 * TICKS_PER_SIM_HOUR * TICK_INTERVAL_MS);
 
   // Graceful shutdown
   process.on("SIGINT", () => {
