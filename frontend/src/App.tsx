@@ -41,6 +41,8 @@ interface SettlementLedger {
 }
 
 function App() {
+  const SPACETIMEDB_URI = import.meta.env.VITE_SPACETIMEDB_URI ?? "ws://127.0.0.1:3000";
+  const SPACETIMEDB_DB = import.meta.env.VITE_SPACETIMEDB_DB ?? "dcvpp";
   const [isConnected, setIsConnected] = useState(false);
   const [connectionError, setConnectionError] = useState<string | null>(null);
   const [telemetry, setTelemetry] = useState<GridTelemetry | null>(null);
@@ -51,8 +53,8 @@ function App() {
   useEffect(() => {
     console.log("Connecting to SpacetimeDB...");
     const conn = DbConnection.builder()
-      .withUri("ws://127.0.0.1:3000")
-      .withDatabaseName("dcvpp")
+      .withUri(SPACETIMEDB_URI)
+      .withDatabaseName(SPACETIMEDB_DB)
       .onConnect((_ctx, identity) => {
         setIsConnected(true);
         setConnectionError(null);
@@ -116,7 +118,7 @@ function App() {
     return () => {
       conn.disconnect();
     };
-  }, []);
+  }, [SPACETIMEDB_DB, SPACETIMEDB_URI]);
 
   // Helper values
   const activeDcs = Array.from(dataCenters.values()).sort((a, b) => {
@@ -157,7 +159,7 @@ function App() {
           <div>
             <h1 className="brand-title">SpacetimeDC</h1>
             <span className="brand-subtitle">
-              Real-time data center virtual power plant: batteries and flexible compute responding to grid signals.
+              Real-time data center virtual power plant: batteries and flexible compute turning grid stress into verified market settlements.
             </span>
           </div>
         </div>
@@ -200,7 +202,7 @@ function App() {
                 </span>
               </div>
               <div className="metric-box revenue">
-                <span className="metric-label">Regulation Revenue</span>
+                <span className="metric-label">Regulation Service Revenue</span>
                 <span className="metric-value" style={{ color: 'var(--color-success)' }}>
                   ${cumulativeEarnings.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </span>
@@ -212,15 +214,15 @@ function App() {
                 <span className="metric-label">How the fleet earns</span>
                 <p>
                   PJM RegD is a fast grid-balancing signal. When the grid needs support, the fleet responds with
-                  batteries and temporary flexible-compute curtailment, then records paid MW response in the settlement ledger.
-                  LMP is the local wholesale energy price in dollars per MWh; higher LMP makes each verified response more valuable.
-                  This is market revenue for grid service, not just avoided power cost.
+                  batteries and temporary flexible-compute curtailment, then records each paid clearing event in the settlement ledger.
+                  The revenue counter is the accumulated total of those market payments. LMP is the local wholesale energy price in dollars per MWh;
+                  higher LMP makes each verified response more valuable.
                 </p>
               </div>
               <div className="value-story-stats">
-                <span>{settlements.length} settlements</span>
+                <span>{settlements.length} settlement rows</span>
                 <strong>${recentSettlementValue.toFixed(2)}</strong>
-                <span>{recentSettlementMw.toFixed(1)} MW in recent response</span>
+                <span>{recentSettlementMw.toFixed(1)} MW in recent cleared response</span>
               </div>
             </div>
 
@@ -298,7 +300,7 @@ function App() {
             <div className="ledger-container">
               {settlements.length === 0 ? (
                 <div className="empty-state">
-                  <p>No settlements yet. Dispatch response creates paid market transactions.</p>
+                  <p>No settlements yet. Each dispatch response creates an immutable market payment row.</p>
                 </div>
               ) : (
                 settlements.map(settlement => {
@@ -308,7 +310,7 @@ function App() {
                     <div key={settlement.txId} className="ledger-row">
                       <div className="ledger-row-left">
                         <span className="ledger-dc-name">{name}</span>
-                        <span className="ledger-time">Market payment at ${settlement.lmpAtTx.toFixed(0)}/MWh</span>
+                        <span className="ledger-time">Clearing payment at ${settlement.lmpAtTx.toFixed(0)}/MWh</span>
                       </div>
                       <div className="ledger-row-right">
                         <span className="ledger-amount">+${settlement.rewardUsd.toFixed(4)}</span>

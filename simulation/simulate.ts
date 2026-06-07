@@ -19,8 +19,8 @@ import { DbConnection } from "./generated";
 
 // ─── Configuration ─────────────────────────────────────────────────────────
 
-const SPACETIMEDB_URI = "ws://127.0.0.1:3000";
-const DB_NAME = "dcvpp";
+const SPACETIMEDB_URI = process.env.SPACETIMEDB_URI ?? "ws://127.0.0.1:3000";
+const DB_NAME = process.env.SPACETIMEDB_DB ?? "dcvpp";
 const TICKS_PER_SIM_HOUR = 30;
 
 function readNumberEnv(name: string, fallback: number, min = 0): number {

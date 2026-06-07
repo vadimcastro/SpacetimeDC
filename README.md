@@ -1,14 +1,50 @@
 # SpacetimeDC
 
-First-draft local development notes for running this repo outside the Codex sandbox.
+SpacetimeDC is a data-center virtual power plant demo built on SpacetimeDB. It models megawatt-scale AI campuses that can respond to grid stress with battery discharge and flexible compute curtailment, then records the resulting market payments in an immutable settlement ledger.
 
-## Prerequisites
+SpacetimeDB is the shared system of record here: the backend module owns the dispatch logic and ledger writes, the simulator updates the fleet, and the frontend subscribes to the same live state. That keeps telemetry, revenue, and settlement history consistent without a separate API layer.
+
+## What This Demonstrates
+
+- Grid balancing with a fleet of synthetic data centers in Northern Virginia PJM zones.
+- Regulation response from two sources: batteries and curtailable IT load.
+- Market value from verified response, shown as cumulative regulation service revenue.
+- Auditable settlement history, where each cleared response becomes a ledger row.
+- A realistic control-plane story for how AI infrastructure can become a dispatchable grid asset.
+
+## Why It Matters
+
+The demo shows how large data centers can move from passive load to active grid participant:
+
+- the grid gets faster balancing support
+- operators get a new revenue stream from regulation services
+- batteries and flexible compute are used more efficiently
+- the ledger makes the benefit measurable instead of speculative
+
+In plain terms, the system converts operational flexibility into balance and revenue.
+
+## Data Story
+
+This project does not depend on live PJM Data Miner access.
+
+The current demo uses a deterministic synthetic profile that is realistic in shape and scale:
+
+- a summer-peak price curve that rises into afternoon stress
+- a RegD-style balancing signal with deterministic variation
+- megawatt-scale campus templates for Ashburn, Manassas, Reston, Sterling, and Chantilly
+- backend-generated telemetry and settlements rather than mocked UI data
+
+That is sufficient for a credible demo and keeps the run deterministic. If we want more scenario coverage later, the next logical step is a small set of named stress profiles rather than more randomness.
+
+## Quick Start
+
+### Prerequisites
 
 - Bun
 - SpacetimeDB CLI
-- Rust toolchain, for the SpacetimeDB module
+- Rust toolchain for the backend module
 
-## Install Dependencies
+### Install dependencies
 
 ```bash
 cd frontend
@@ -18,19 +54,10 @@ cd ../simulation
 bun install
 ```
 
-## Run The Local SpacetimeDB Backend
-
-The frontend currently connects to `ws://127.0.0.1:3000` and database `dcvpp`.
-
-In one terminal:
+### Start local backend
 
 ```bash
 spacetime start
-```
-
-In another terminal:
-
-```bash
 cd backend
 spacetime publish dcvpp --server local --yes
 ```
@@ -42,106 +69,88 @@ cd backend
 spacetime publish dcvpp --server local --delete-data always --yes
 ```
 
-When backend tables or reducers change, regenerate TypeScript bindings:
+When backend tables or reducers change, regenerate the TypeScript bindings:
 
 ```bash
-cd backend
-spacetime generate --lang typescript --out-dir ../frontend/src/generated --module-path ./spacetimedb
-spacetime generate --lang typescript --out-dir ../simulation/generated --module-path ./spacetimedb
+./scripts/regenerate_bindings.sh
 ```
 
-## Run The Frontend
-
-In a separate terminal:
+### Run frontend
 
 ```bash
 cd frontend
 bun run dev -- --host 127.0.0.1 --port 5173
 ```
 
-Open the URL Vite prints, usually:
+Local frontend environment variables:
 
 ```text
-http://127.0.0.1:5173/
+VITE_SPACETIMEDB_URI=ws://127.0.0.1:3000
+VITE_SPACETIMEDB_DB=dcvpp
 ```
 
-Hot reload should pick up edits in `frontend/src`.
-
-## Run The Simulation
-
-Use this when you want local data center agents to connect and drive telemetry/settlements.
+### Run simulator
 
 ```bash
-cd simulation
-bun run simulate.ts
+./scripts/run_simulator.sh
 ```
 
-Demo-friendly defaults:
+Local simulator environment variables:
 
-- `FLEET_SIZE=18`
-- `TICK_INTERVAL_MS=1000`
-- `DEMO_START_HOUR=13`
+```text
+SPACETIMEDB_URI=ws://127.0.0.1:3000
+SPACETIMEDB_DB=dcvpp
+FLEET_SIZE=18
+TICK_INTERVAL_MS=1000
+DEMO_START_HOUR=13
+```
 
-Override them when needed:
+`DEMO_START_HOUR=13` warms a clean database to early afternoon so the demo reaches higher prices and settlement activity sooner.
+
+## Deployment
+
+For the hosted demo:
+
+- publish the backend to Maincloud
+- deploy the frontend as a static Vite site
+- run the simulator from a laptop or lightweight worker against Maincloud
+
+The exact steps and scripts are documented in [DEPLOYMENT_PLAN.md](./DEPLOYMENT_PLAN.md).
+
+Vercel settings for the frontend:
+
+- Framework preset: `Vite`
+- Root directory: `frontend`
+- Build command: `bun run build`
+- Install command: `bun install`
+- Output directory: `dist`
+- Environment variables:
+  - `VITE_SPACETIMEDB_URI=https://maincloud.spacetimedb.com`
+  - `VITE_SPACETIMEDB_DB=dcvpp-demo`
+
+## Scripts
 
 ```bash
-cd simulation
-FLEET_SIZE=25 TICK_INTERVAL_MS=2000 DEMO_START_HOUR=0 bun run simulate.ts
+./scripts/regenerate_bindings.sh
+./scripts/publish_backend.sh
+./scripts/reset_backend.sh
+./scripts/run_simulator.sh
 ```
 
-`DEMO_START_HOUR=13` advances a clean local database to early afternoon before the visible live loop continues. That makes a 3-4 minute demo reach higher LMP prices, grid stress, curtailment, and settlement activity faster.
+## Repo Layout
 
-## Data Sources
-
-This project does not currently pull live PJM, utility, or market data from an external API.
-
-The backend seeds a representative 24-hour summer peak-day profile in `backend/spacetimedb/src/lib.rs`:
-
-- Hourly baseline LMP prices, from low overnight prices to afternoon/evening stress prices.
-- Hourly baseline PJM RegD-style balancing signals, negative when the grid has excess power and positive when it needs support.
-- Deterministic high-frequency variation from the simulation tick, so the demo moves without random external dependencies.
-
-The simulator in `simulation/simulate.ts` creates synthetic Northern Virginia data center agents:
-
-- Campus locations such as Ashburn, Manassas, Reston, Sterling, and Chantilly.
-- Representative IT load, flexible compute load, battery capacity, and charge/discharge limits.
-- One leader connection that calls the backend `tick()` reducer on an interval.
-
-The backend reducer calculates:
-
-- Current simulated hour and price/signal frame.
-- Requested VPP dispatch from the registered fleet capacity.
-- Battery charging/discharging, flexible load curtailment, state of charge, delivered MW, grid frequency, and settlement payouts.
-
-The frontend only visualizes SpacetimeDB tables. It does not invent its own telemetry or ledger rows.
-
-`simulation/index.ts` imports `simulate.ts`, so `bun run index.ts` now starts the real simulator too.
+- `backend/` - SpacetimeDB module, schema, reducers, and settlement logic
+- `frontend/` - Vite dashboard for live telemetry and ledger activity
+- `simulation/` - Bun-based fleet simulator
+- `scripts/` - deployment and workflow helpers
 
 ## Useful Checks
-
-Frontend typecheck and production bundle:
 
 ```bash
 cd frontend
 bun run build
-```
-
-Frontend lint:
-
-```bash
-cd frontend
 bun run lint
-```
 
-Backend build:
-
-```bash
-cd backend
+cd ../backend
 spacetime build
-```
-
-Follow local database logs:
-
-```bash
-spacetime logs dcvpp --server local -f
 ```

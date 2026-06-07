@@ -1,22 +1,24 @@
 # SpacetimeDC Simulation
 
-To install dependencies:
+The simulator spawns the synthetic data-center fleet, connects each agent to SpacetimeDB, and drives the backend tick loop so the dashboard gets live telemetry and settlement activity.
+
+## Install
 
 ```bash
 bun install
 ```
 
-To run the fleet simulator:
+## Run
 
 ```bash
 bun run simulate.ts
 ```
 
-This connects data center agents to local SpacetimeDB at `ws://127.0.0.1:3000`, registers them against database `dcvpp`, warms a clean database to simulated 13:00, and starts calling `tick()` every second. The frontend ledger will stay empty if this process is not running, or if the backend was published under a different database name.
-
-Demo defaults:
+Default local settings:
 
 ```text
+SPACETIMEDB_URI=ws://127.0.0.1:3000
+SPACETIMEDB_DB=dcvpp
 FLEET_SIZE=18
 TICK_INTERVAL_MS=1000
 DEMO_START_HOUR=13
@@ -25,7 +27,18 @@ DEMO_START_HOUR=13
 Override them when needed:
 
 ```bash
-FLEET_SIZE=25 TICK_INTERVAL_MS=2000 DEMO_START_HOUR=0 bun run simulate.ts
+SPACETIMEDB_URI=https://maincloud.spacetimedb.com \
+SPACETIMEDB_DB=dcvpp-demo \
+FLEET_SIZE=25 \
+TICK_INTERVAL_MS=2000 \
+DEMO_START_HOUR=13 \
+bun run simulate.ts
 ```
 
-`index.ts` imports `simulate.ts`, so either `bun run simulate.ts` or `bun run index.ts` starts the real simulator.
+`DEMO_START_HOUR=13` is the demo pacing default. It warms a clean database to early afternoon so the fleet reaches stronger prices and settlements sooner.
+
+## Notes
+
+- `index.ts` imports `simulate.ts`, so `bun run index.ts` also starts the simulator.
+- The simulator reads the SpacetimeDB endpoint from environment variables, which makes local and hosted demos use the same code path.
+- The fleet model is synthetic but intentionally megawatt-scale and directionally realistic.
