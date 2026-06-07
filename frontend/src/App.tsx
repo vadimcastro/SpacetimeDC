@@ -1,6 +1,6 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { DbConnection } from './generated';
-import { Identity } from 'spacetimedb';
+import type { Identity } from 'spacetimedb';
 import './App.css';
 
 // Type definitions matching generated tables
@@ -42,28 +42,34 @@ interface SettlementLedger {
 
 function App() {
   const [isConnected, setIsConnected] = useState(false);
-  const [dbConn, setDbConn] = useState<DbConnection | null>(null);
+  const dbConnRef = useRef<DbConnection | null>(null);
+  const [connectionError, setConnectionError] = useState<string | null>(null);
   const [telemetry, setTelemetry] = useState<GridTelemetry | null>(null);
   const [dataCenters, setDataCenters] = useState<Map<string, DataCenter>>(new Map());
   const [settlements, setSettlements] = useState<SettlementLedger[]>([]);
-  const [isTicking, setIsTicking] = useState(false);
+  const [isAdvancing, setIsAdvancing] = useState(false);
+  const [isFleetExpanded, setIsFleetExpanded] = useState(true);
+  const [targetHour, setTargetHour] = useState(0);
+  const hasSyncedTargetHour = useRef(false);
 
   useEffect(() => {
     console.log("Connecting to SpacetimeDB...");
     const conn = DbConnection.builder()
       .withUri("ws://127.0.0.1:3000")
       .withDatabaseName("dcvpp")
-      .onConnect((_ctx, identity, _token) => {
+      .onConnect((_ctx, identity) => {
         setIsConnected(true);
+        setConnectionError(null);
         console.log("Connected to SpacetimeDB as identity:", identity.toHexString());
       })
       .onDisconnect(() => {
         setIsConnected(false);
-        setDbConn(null);
+        dbConnRef.current = null;
       })
       .onConnectError((_ctx, err) => {
         console.error("Connection error:", err);
         setIsConnected(false);
+        setConnectionError(err instanceof Error ? err.message : String(err));
       })
       .build();
 
@@ -112,32 +118,58 @@ function App() {
       "SELECT * FROM settlement_ledger",
     ]);
 
-    setDbConn(conn);
+    dbConnRef.current = conn;
 
     return () => {
+      dbConnRef.current = null;
       conn.disconnect();
     };
   }, []);
 
-  const handleManualTick = async () => {
-    if (!dbConn) return;
+  useEffect(() => {
+    if (!telemetry || hasSyncedTargetHour.current) return;
+    setTargetHour(Math.floor((Number(telemetry.simulatedTime) / 30) % 24));
+    hasSyncedTargetHour.current = true;
+  }, [telemetry]);
+
+  const handleAdvanceToHour = async () => {
+    const dbConn = dbConnRef.current;
+    if (!dbConn || !telemetry) return;
+
+    const currentHour = Math.floor((Number(telemetry.simulatedTime) / 30) % 24);
+    const hoursForward = (targetHour - currentHour + 24) % 24;
+    const ticksToRun = hoursForward * 30;
+    if (ticksToRun === 0) return;
+
     try {
-      setIsTicking(true);
-      dbConn.reducers.tick();
-      // Brief debounce visual feedback
-      setTimeout(() => setIsTicking(false), 300);
+      setIsAdvancing(true);
+      for (let i = 0; i < ticksToRun; i += 1) {
+        dbConn.reducers.tick({});
+      }
+      setTimeout(() => setIsAdvancing(false), 500);
     } catch (err) {
-      console.error("Failed to run tick reducer:", err);
-      setIsTicking(false);
+      console.error("Failed to advance simulation:", err);
+      setIsAdvancing(false);
     }
   };
 
   // Helper values
-  const activeDcs = Array.from(dataCenters.values());
+  const activeDcs = Array.from(dataCenters.values()).sort((a, b) => {
+    const locationOrder = a.location.localeCompare(b.location);
+    return locationOrder || a.name.localeCompare(b.name);
+  });
   const totalFleetITLoad = activeDcs.reduce((sum, dc) => sum + dc.currentItLoadMw, 0);
   const totalFleetBaselineLoad = activeDcs.reduce((sum, dc) => sum + dc.totalItLoadMw, 0);
+  const totalFleetCurtailment = Math.max(0, totalFleetBaselineLoad - totalFleetITLoad);
   const totalFleetCapacity = activeDcs.reduce((sum, dc) => sum + dc.maxBatteryDischgMw + dc.flexibleItLoadMw, 0);
+  const totalBatteryOutput = activeDcs.reduce((sum, dc) => sum + dc.batteryOutputMw, 0);
   const cumulativeEarnings = activeDcs.reduce((sum, dc) => sum + dc.earningsUsd, 0);
+  const recentSettlementValue = settlements.slice(0, 20).reduce((sum, tx) => sum + tx.rewardUsd, 0);
+  const recentSettlementMw = settlements.slice(0, 20).reduce((sum, tx) => sum + Math.abs(tx.responseMw), 0);
+  const averageSoc = activeDcs.length > 0
+    ? activeDcs.reduce((sum, dc) => sum + (dc.batterySocMwh / dc.batteryCapacityMwh) * 100, 0) / activeDcs.length
+    : 0;
+  const previewDcs = activeDcs.slice(0, 6);
 
   const hour = telemetry ? Math.floor((Number(telemetry.simulatedTime) / 30) % 24) : 0;
   const signal = telemetry ? telemetry.pjmRegDSignal : 0;
@@ -157,18 +189,38 @@ function App() {
       {/* Header */}
       <header className="app-header">
         <div className="brand-section">
-          <svg className="logo-icon" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-            <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />
-          </svg>
           <div>
-            <h1 className="brand-title">spacetimeDC</h1>
-            <span className="brand-subtitle">VPP Fleet Dashboard</span>
+            <h1 className="brand-title">SpacetimeDC</h1>
+            <span className="brand-subtitle">
+              Real-time data center virtual power plant: batteries and flexible compute responding to grid signals.
+            </span>
           </div>
         </div>
 
-        <div className={`connection-badge ${isConnected ? 'connected' : 'disconnected'}`}>
-          <span className="status-dot"></span>
-          <span>{isConnected ? "Live Node Connected" : "Connecting..."}</span>
+        <div className="simulation-scrubber">
+          <div className="scrubber-header">
+            <span>Simulation Hour</span>
+            <strong>{String(targetHour).padStart(2, '0')}:00</strong>
+          </div>
+          <input
+            aria-label="Simulation hour"
+            className="scrubber-range"
+            type="range"
+            min="0"
+            max="23"
+            value={targetHour}
+            onChange={(event) => setTargetHour(Number(event.target.value))}
+            disabled={!isConnected || !telemetry || isAdvancing}
+          />
+          <button
+            className="btn-compact"
+            type="button"
+            onClick={handleAdvanceToHour}
+            disabled={!isConnected || !telemetry || isAdvancing}
+          >
+            {isAdvancing ? "Advancing..." : "Advance"}
+          </button>
+          {connectionError && <div className="connection-error">{connectionError}</div>}
         </div>
       </header>
 
@@ -180,7 +232,7 @@ function App() {
           <section className="card-panel">
             <h2 className="card-title">
               <span>Grid Frequency & Telemetry</span>
-              <span style={{ fontSize: '14px', color: 'var(--color-primary)' }}>
+              <span className="panel-meta">
                 Simulated Time: {String(hour).padStart(2, '0')}:00 (Tick {telemetry ? String(telemetry.simulatedTime) : "0"})
               </span>
             </h2>
@@ -203,18 +255,53 @@ function App() {
                 </span>
               </div>
               <div className="metric-box revenue">
-                <span className="metric-label">Fleet Cumulative Revenue</span>
+                <span className="metric-label">Regulation Revenue</span>
                 <span className="metric-value" style={{ color: 'var(--color-success)' }}>
                   ${cumulativeEarnings.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </span>
               </div>
             </div>
 
+            <div className="value-story">
+              <div>
+                <span className="metric-label">How the fleet earns</span>
+                <p>
+                  PJM RegD is a fast grid-balancing signal. When the grid needs support, the fleet responds with
+                  batteries and temporary flexible-compute curtailment, then records paid MW response in the settlement ledger.
+                  LMP is the local wholesale energy price in dollars per MWh; higher LMP makes each verified response more valuable.
+                  This is market revenue for grid service, not just avoided power cost.
+                </p>
+              </div>
+              <div className="value-story-stats">
+                <span>{settlements.length} settlements</span>
+                <strong>${recentSettlementValue.toFixed(2)}</strong>
+                <span>{recentSettlementMw.toFixed(1)} MW in recent response</span>
+              </div>
+            </div>
+
+            <div className="fleet-kpi-strip">
+              <div className="kpi-cell">
+                <span className="metric-label">Fleet IT Load</span>
+                <strong>{totalFleetITLoad.toFixed(1)} MW</strong>
+                <span>{totalFleetBaselineLoad.toFixed(1)} MW baseline</span>
+              </div>
+              <div className="kpi-cell">
+                <span className="metric-label">Curtailment</span>
+                <strong>{totalFleetCurtailment.toFixed(1)} MW</strong>
+                <span>{totalFleetBaselineLoad > 0 ? ((totalFleetCurtailment / totalFleetBaselineLoad) * 100).toFixed(1) : "0.0"}% load flex</span>
+              </div>
+              <div className="kpi-cell">
+                <span className="metric-label">BESS Output</span>
+                <strong>{totalBatteryOutput.toFixed(1)} MW</strong>
+                <span>{averageSoc.toFixed(0)}% average SoC</span>
+              </div>
+            </div>
+
             {/* PJM RegD signal meter */}
             <div className="signal-container">
               <div className="signal-label-row">
-                <span style={{ color: 'var(--color-primary)' }}>◀ Grid Excess Power (Charging Mode)</span>
-                <span style={{ color: 'var(--color-danger)' }}>Grid Deficit (Injection Mode) ▶</span>
+                <span className="text-primary">Grid Excess Power</span>
+                <span className="text-danger">Grid Deficit</span>
               </div>
               <div className="signal-bar-track">
                 <div className="signal-center-line"></div>
@@ -233,6 +320,13 @@ function App() {
             </div>
 
             {/* Dispatch Tracker Bar */}
+            <div className="dispatch-context">
+              <span className="metric-label">Dispatch Tracking</span>
+              <p>
+                Target dispatch is the MW response requested by the simulated grid signal. Actual dispatch is what the
+                fleet delivered with batteries plus flexible IT load; higher tracking means the VPP followed the signal more accurately.
+              </p>
+            </div>
             <div className="dispatch-metrics">
               <span>0% Dispatch</span>
               <div className="dispatch-progress-bar">
@@ -246,19 +340,56 @@ function App() {
           </section>
 
           {/* Fleet Status Registry */}
-          <section className="card-panel">
-            <h2 className="card-title">
-              <span>Virtual Power Plant Fleet Registry</span>
-              <span style={{ fontSize: '13px', color: '#8f9092' }}>
-                Active campuses: {activeDcs.length} / Total Capacity: {totalFleetCapacity.toFixed(0)} MW
+          <section className={`card-panel fleet-panel ${isFleetExpanded ? '' : 'collapsed'}`}>
+            <div className="collapsible-title">
+              <button
+                className="title-toggle"
+                type="button"
+                onClick={() => setIsFleetExpanded(prev => !prev)}
+                aria-expanded={isFleetExpanded}
+              >
+                <svg className="chevron-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M6 9l6 6 6-6" />
+                </svg>
+                <span>Virtual Power Plant Fleet Registry</span>
+              </button>
+              <span className="panel-meta">
+                {activeDcs.length} campuses / {totalFleetCapacity.toFixed(0)} MW controllable
               </span>
-            </h2>
+            </div>
 
-            {activeDcs.length === 0 ? (
+            {!isFleetExpanded && (
+              <div className="fleet-compact">
+                <div className="collapsed-summary">
+                  <span>{totalFleetITLoad.toFixed(1)} MW live IT load</span>
+                  <span>{totalFleetCurtailment.toFixed(1)} MW curtailed</span>
+                  <span>{averageSoc.toFixed(0)}% avg battery SoC</span>
+                </div>
+                {previewDcs.length > 0 && (
+                  <div className="fleet-preview-list">
+                    {previewDcs.map(dc => {
+                      const batteryPercent = (dc.batterySocMwh / dc.batteryCapacityMwh) * 100;
+                      const curtailedMw = Math.max(0, dc.totalItLoadMw - dc.currentItLoadMw);
+
+                      return (
+                        <div key={dc.identity.toHexString()} className="fleet-preview-row">
+                          <span>{dc.name}</span>
+                          <span>{dc.location}</span>
+                          <span>{batteryPercent.toFixed(0)}% SoC</span>
+                          <span>{curtailedMw.toFixed(1)} MW flex</span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {isFleetExpanded && activeDcs.length === 0 ? (
               <div className="empty-state">
                 <p>Waiting for data center agents to connect and register specs...</p>
               </div>
-            ) : (
+            ) : isFleetExpanded ? (
               <div className="dc-cards-grid">
                 {activeDcs.map(dc => {
                   const batteryPercent = (dc.batterySocMwh / dc.batteryCapacityMwh) * 100;
@@ -291,7 +422,7 @@ function App() {
 
                       {/* Load Status */}
                       <div className="dc-load-indicators">
-                        <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                        <div className="dc-stat-row">
                           <span>IT Load:</span>
                           <span style={{ color: isCurtailed ? 'var(--color-warning)' : 'var(--color-text)' }}>
                             {dc.currentItLoadMw.toFixed(1)} / {dc.totalItLoadMw.toFixed(0)} MW
@@ -334,40 +465,23 @@ function App() {
                   );
                 })}
               </div>
-            )}
+            ) : null}
           </section>
         </div>
 
         {/* Right Side: Ledger and Controls */}
         <div className="right-panel">
-          {/* Controls Panel */}
-          <section className="card-panel">
-            <h2 className="card-title">Simulator Controls</h2>
-            <div className="controls-grid">
-              <button 
-                className="btn-primary" 
-                onClick={handleManualTick}
-                disabled={!isConnected || isTicking}
-              >
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-                  <path d="M5 3l14 9-14 9V3z" />
-                </svg>
-                {isTicking ? "Running Tick..." : "Trigger Manual VPP Tick"}
-              </button>
-              <div style={{ fontSize: '11px', color: '#8f9092', marginTop: '4px', lineHeight: '1.4' }}>
-                Ticking updates the grid baseline, computes regulation signal tracking, balances BESS storage, and processes payouts.
-              </div>
-            </div>
-          </section>
-
           {/* Ledger Activity Panel */}
-          <section className="card-panel" style={{ flexGrow: 1, display: 'flex', flexDirection: 'column' }}>
-            <h2 className="card-title">Live Settlements Ledger</h2>
+          <section className="card-panel ledger-panel">
+            <h2 className="card-title">
+              <span>Live Settlements Ledger</span>
+              <span className="panel-meta">{settlements.length} cleared</span>
+            </h2>
             
             <div className="ledger-container">
               {settlements.length === 0 ? (
                 <div className="empty-state">
-                  <p>No transactions filed yet. Telemetry dispatch events trigger settlements.</p>
+                  <p>No settlements yet. Dispatch response creates paid market transactions.</p>
                 </div>
               ) : (
                 settlements.map(settlement => {
@@ -377,7 +491,7 @@ function App() {
                     <div key={settlement.txId} className="ledger-row">
                       <div className="ledger-row-left">
                         <span className="ledger-dc-name">{name}</span>
-                        <span className="ledger-time">LMP: ${settlement.lmpAtTx.toFixed(0)}/MWh</span>
+                        <span className="ledger-time">Market payment at ${settlement.lmpAtTx.toFixed(0)}/MWh</span>
                       </div>
                       <div className="ledger-row-right">
                         <span className="ledger-amount">+${settlement.rewardUsd.toFixed(4)}</span>
