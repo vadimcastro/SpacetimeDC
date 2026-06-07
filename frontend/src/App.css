@@ -1,0 +1,466 @@
+.app-container {
+  max-width: 1400px;
+  width: 100%;
+  margin: 0 auto;
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+/* Header Section */
+.app-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  border-bottom: 1px solid var(--border-color);
+  padding-bottom: 16px;
+}
+
+.brand-section {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.logo-icon {
+  color: var(--color-primary);
+  filter: drop-shadow(0 0 8px rgba(102, 252, 241, 0.6));
+}
+
+.brand-title {
+  font-family: var(--font-mono);
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: -1px;
+  color: var(--color-heading);
+  margin: 0;
+}
+
+.brand-subtitle {
+  font-size: 12px;
+  color: var(--color-primary);
+  text-transform: uppercase;
+  letter-spacing: 2px;
+}
+
+.connection-badge {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-radius: 20px;
+  font-size: 13px;
+  font-weight: 500;
+  background: rgba(30, 41, 59, 0.5);
+  border: 1px solid var(--border-color);
+  font-family: var(--font-mono);
+}
+
+.connection-badge.connected .status-dot {
+  background-color: var(--color-success);
+  box-shadow: 0 0 10px var(--color-success);
+}
+
+.connection-badge.disconnected .status-dot {
+  background-color: var(--color-danger);
+  box-shadow: 0 0 10px var(--color-danger);
+}
+
+.status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+/* Grid Dashboard Layout */
+.dashboard-grid {
+  display: grid;
+  grid-template-columns: 2fr 1fr;
+  gap: 24px;
+}
+
+@media (max-width: 1024px) {
+  .dashboard-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.left-panel, .right-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+/* Card Styling */
+.card-panel {
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-radius: 12px;
+  padding: 20px;
+  box-shadow: var(--shadow-card);
+  backdrop-filter: blur(10px);
+  transition: border-color 0.3s, box-shadow 0.3s;
+}
+
+.card-panel:hover {
+  border-color: var(--border-color-active);
+  box-shadow: var(--shadow-glow);
+}
+
+.card-title {
+  font-family: var(--font-mono);
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--color-heading);
+  margin-top: 0;
+  margin-bottom: 20px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  border-bottom: 1px solid rgba(255,255,255,0.05);
+  padding-bottom: 10px;
+}
+
+/* Hero Telemetry Panel */
+.telemetry-hero {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 16px;
+}
+
+@media (max-width: 768px) {
+  .telemetry-hero {
+    grid-template-columns: 1fr;
+  }
+}
+
+.metric-box {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 16px;
+  background: rgba(15, 23, 42, 0.4);
+  border-radius: 8px;
+  border-left: 4px solid var(--color-primary);
+}
+
+.metric-box.frequency {
+  border-left-color: var(--color-success);
+}
+
+.metric-box.revenue {
+  border-left-color: var(--color-success);
+}
+
+.metric-box.warning {
+  border-left-color: var(--color-warning);
+}
+
+.metric-label {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  color: #8f9092;
+}
+
+.metric-value {
+  font-family: var(--font-mono);
+  font-size: 26px;
+  font-weight: 700;
+  color: var(--color-heading);
+}
+
+/* RegD Signal Tracker Bar */
+.signal-container {
+  margin-top: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.signal-bar-track {
+  height: 24px;
+  background: rgba(15, 23, 42, 0.6);
+  border-radius: 12px;
+  position: relative;
+  overflow: hidden;
+  border: 1px solid rgba(255,255,255,0.05);
+}
+
+.signal-bar-fill {
+  height: 100%;
+  position: absolute;
+  top: 0;
+  transition: left 0.3s, width 0.3s, background-color 0.3s;
+}
+
+.signal-bar-fill.excess {
+  background: linear-gradient(90deg, transparent, rgba(56, 189, 248, 0.6));
+}
+
+.signal-bar-fill.deficit {
+  background: linear-gradient(90deg, rgba(239, 68, 68, 0.6), transparent);
+}
+
+.signal-center-line {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  width: 2px;
+  height: 100%;
+  background-color: var(--color-primary);
+  opacity: 0.8;
+}
+
+.signal-label-row {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  font-family: var(--font-mono);
+}
+
+/* Dispatch Tracker Progress */
+.dispatch-metrics {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 16px;
+  font-family: var(--font-mono);
+}
+
+.dispatch-progress-bar {
+  flex-grow: 1;
+  margin: 0 16px;
+  height: 10px;
+  background: rgba(15, 23, 42, 0.6);
+  border-radius: 5px;
+  overflow: hidden;
+  position: relative;
+}
+
+.dispatch-progress-fill {
+  height: 100%;
+  background-color: var(--color-primary);
+  box-shadow: 0 0 10px var(--color-primary);
+  transition: width 0.3s;
+}
+
+/* Data Center Grid Cards */
+.dc-cards-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 16px;
+}
+
+.dc-card {
+  background: rgba(15, 23, 42, 0.3);
+  border: 1px solid rgba(255, 255, 255, 0.05);
+  border-radius: 10px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  transition: transform 0.2s, border-color 0.2s;
+}
+
+.dc-card:hover {
+  transform: translateY(-2px);
+  border-color: var(--border-color-active);
+  background: rgba(15, 23, 42, 0.5);
+}
+
+.dc-card-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: start;
+}
+
+.dc-name {
+  font-family: var(--font-mono);
+  font-weight: 600;
+  color: var(--color-heading);
+  font-size: 15px;
+}
+
+.dc-location {
+  font-size: 11px;
+  color: #8f9092;
+  text-transform: uppercase;
+}
+
+.dc-load-indicators {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+}
+
+.load-bar {
+  height: 4px;
+  background-color: rgba(255, 255, 255, 0.05);
+  border-radius: 2px;
+  overflow: hidden;
+}
+
+.load-bar-fill {
+  height: 100%;
+  background-color: var(--color-primary);
+  transition: width 0.3s;
+}
+
+.load-bar-fill.curtailed {
+  background-color: var(--color-warning);
+}
+
+.dc-battery-section {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+}
+
+.battery-soc-label {
+  display: flex;
+  justify-content: space-between;
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.battery-soc-track {
+  height: 12px;
+  background-color: rgba(0, 0, 0, 0.4);
+  border-radius: 6px;
+  overflow: hidden;
+  border: 1px solid rgba(255,255,255,0.03);
+}
+
+.battery-soc-fill {
+  height: 100%;
+  transition: width 0.3s, background-color 0.3s;
+}
+
+.dc-battery-output {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  text-align: right;
+  font-weight: 500;
+}
+
+.dc-battery-output.discharging {
+  color: var(--color-danger);
+}
+
+.dc-battery-output.charging {
+  color: var(--color-primary);
+}
+
+.dc-battery-output.idle {
+  color: #8f9092;
+}
+
+.dc-earnings {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  color: var(--color-success);
+  font-weight: 600;
+  border-top: 1px solid rgba(255,255,255,0.05);
+  padding-top: 8px;
+  display: flex;
+  justify-content: space-between;
+}
+
+/* Ledger & Settlements */
+.ledger-container {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-height: 350px;
+  overflow-y: auto;
+  padding-right: 8px;
+}
+
+.ledger-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 10px 12px;
+  background: rgba(15, 23, 42, 0.2);
+  border: 1px solid rgba(255,255,255,0.03);
+  border-radius: 6px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.ledger-row-left {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ledger-dc-name {
+  font-weight: 600;
+  color: var(--color-heading);
+}
+
+.ledger-time {
+  font-size: 10px;
+  color: #8f9092;
+}
+
+.ledger-row-right {
+  text-align: right;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ledger-amount {
+  color: var(--color-success);
+  font-weight: 600;
+}
+
+.ledger-mw {
+  font-size: 10px;
+  color: #8f9092;
+}
+
+.empty-state {
+  text-align: center;
+  padding: 32px;
+  color: #8f9092;
+  font-size: 14px;
+}
+
+/* Control Panel */
+.controls-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.btn-primary {
+  font-family: var(--font-mono);
+  font-size: 14px;
+  font-weight: 600;
+  padding: 10px 16px;
+  background-color: transparent;
+  color: var(--color-primary);
+  border: 1px solid var(--color-primary);
+  border-radius: 6px;
+  cursor: pointer;
+  transition: background-color 0.2s, box-shadow 0.2s, transform 0.1s;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+}
+
+.btn-primary:hover {
+  background-color: rgba(102, 252, 241, 0.1);
+  box-shadow: 0 0 12px rgba(102, 252, 241, 0.3);
+}
+
+.btn-primary:active {
+  transform: scale(0.98);
+}
