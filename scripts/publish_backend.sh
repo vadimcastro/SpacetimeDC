@@ -16,7 +16,7 @@ Usage: publish_backend.sh [--local]
 Environment variables:
   SPACETIME_SERVER      Target server (default: maincloud)
   SPACETIME_DB          Database name (default: dcvpp-demo)
-  SPACETIME_DELETE_DATA Set to "always" to republish from scratch
+  SPACETIME_DELETE_DATA Set to "always" or "on-conflict" to republish with data handling
   SPACETIME_SHOW_LOGS   Set to 1 to show recent logs after publish
 EOF
   exit 0
@@ -30,7 +30,9 @@ fi
 cd "$BACKEND_DIR"
 
 if [[ "$DELETE_DATA" == "always" ]]; then
-  spacetime publish "$DB_NAME" --server "$SERVER" --delete-data always --yes
+  spacetime publish "$DB_NAME" --server "$SERVER" --delete-data=always --yes
+elif [[ "$DELETE_DATA" == "on-conflict" ]]; then
+  spacetime publish "$DB_NAME" --server "$SERVER" --delete-data=on-conflict --yes
 else
   spacetime publish "$DB_NAME" --server "$SERVER" --yes
 fi
